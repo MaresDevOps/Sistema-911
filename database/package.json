@@ -1,0 +1,17 @@
+{
+  "name": "@911/database",
+  "version": "1.0.0",
+  "description": "Database migrations and seeds for 911 system",
+  "private": true,
+  "scripts": {
+    "migrate:create": "node-pg-migrate -m migrations create",
+    "migrate:up": "node-pg-migrate -m migrations -j sql up",
+    "migrate:down": "node-pg-migrate -m migrations -j sql down",
+    "seed": "node seeds/run.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "node-pg-migrate": "^7.5.2",
+    "pg": "^8.11.5"
+  }
+}

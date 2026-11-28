@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+!**/.env.example
+.runtime
+.git
+*.log
+apps/backend/dist_backup
+database/node_modules

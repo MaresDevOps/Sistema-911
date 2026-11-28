@@ -1,0 +1,86 @@
+services:
+  postgres:
+    image: postgis/postgis:15-3.4
+    container_name: emergency_911_db
+    environment:
+      POSTGRES_USER: ${DB_USER:-emergency_admin}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-supersecret911}
+      POSTGRES_DB: ${DB_NAME:-emergency_db}
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-emergency_admin} -d ${DB_NAME:-emergency_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: emergency_911_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+    container_name: emergency_911_backend
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=${DB_USER:-emergency_admin}
+      - DB_PASSWORD=${DB_PASSWORD:-supersecret911}
+      - DB_NAME=${DB_NAME:-emergency_db}
+      - JWT_SECRET=${JWT_SECRET:-changeme}
+      - PORT=3000
+      - ASTERISK_HOST=${ASTERISK_HOST:-}
+      - ASTERISK_ARI_URL=${ASTERISK_ARI_URL:-}
+      - ASTERISK_ARI_USERNAME=${ASTERISK_ARI_USERNAME:-}
+      - ASTERISK_ARI_PASSWORD=${ASTERISK_ARI_PASSWORD:-}
+      - ASTERISK_ARI_APP=${ASTERISK_ARI_APP:-emergency911}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    # Use host network on Linux to easily reach local Asterisk, on Windows/Mac use host.docker.internal
+    # network_mode: "host"
+
+  frontend:
+    build:
+      context: .
+      dockerfile: apps/frontend/Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:3000}
+        VITE_SIP_DOMAIN: ${VITE_SIP_DOMAIN:-}
+        VITE_SIP_WS: ${VITE_SIP_WS:-}
+        VITE_SIP_EXTENSION: ${VITE_SIP_EXTENSION:-}
+    container_name: emergency_911_frontend
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./letsencrypt:/etc/letsencrypt:ro
+      - ./certbot-www:/var/www/certbot
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
