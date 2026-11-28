@@ -1,3 +1,4 @@
+import { Roles } from './roles.guard';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import {
   Controller,
@@ -15,6 +16,7 @@ import { AuthService } from './auth.service';
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
+  @Roles('ADMIN', 'SUPERVISOR', 'OPERATOR', 'UNIT')
   @Get('me')
   @UseGuards(JwtAuthGuard)
   me(@Req() request: any) {
@@ -22,6 +24,7 @@ export class AuthController {
       id: request.user.sub,
       username: request.user.username,
       role: request.user.role,
+      unidad_id: request.user.unidad_id,
     };
   }
 

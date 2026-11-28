@@ -122,6 +122,19 @@ export class UsersService {
           [roleNames[input.rol]],
         );
         if (!role) throw new BadRequestException('Rol no configurado');
+        let unidadId: string | null = null;
+        if (input.rol === 'UNIT') {
+          if (typeof input.unidad_codigo !== 'string' || !input.unidad_codigo.trim() || input.unidad_codigo.length > 50)
+            throw new BadRequestException('El rol Unidad requiere una unidad asignada válida');
+          const [unit] = await manager.query(
+            'SELECT id FROM unidades WHERE clave=$1 AND eliminado_at IS NULL FOR UPDATE',
+            [input.unidad_codigo.trim()],
+          );
+          if (!unit) throw new BadRequestException('Unidad no encontrada');
+          unidadId = unit.id;
+        } else if (input.unidad_codigo) {
+          throw new BadRequestException('Solo el rol Unidad puede vincularse a una unidad');
+        }
         const args = [
           input.username,
           input.nombre.trim(),
@@ -129,38 +142,23 @@ export class UsersService {
           role.id,
           input.estado === 'ACTIVO',
           hash,
+          unidadId,
         ];
         if (id) {
           await manager.query(
             `UPDATE usuarios SET username=$1,nombre_completo=$2,email=$3,rol_id=$4,activo=$5,
-            password_hash=COALESCE($6,password_hash),updated_at=NOW() WHERE id=$7`,
+            password_hash=COALESCE($6,password_hash),unidad_id=$7,updated_at=NOW() WHERE id=$8`,
             [...args, id],
           );
           return id;
         }
         const [created] = await manager.query(
-          `INSERT INTO usuarios(username,nombre_completo,email,rol_id,activo,password_hash)
-          VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,
+          `INSERT INTO usuarios(username,nombre_completo,email,rol_id,activo,password_hash,unidad_id)
+          VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
           args,
         );
         return created.id;
       });
-      if (Object.prototype.hasOwnProperty.call(input, 'unidad_codigo')) {
-        const codigo = String(input.unidad_codigo ?? '').trim();
-        let unidadId: string | null = null;
-        if (codigo) {
-          const [un] = await this.db.query(
-            'SELECT id FROM unidades WHERE clave=$1 AND eliminado_at IS NULL',
-            [codigo],
-          );
-          if (!un) throw new BadRequestException('Unidad no encontrada');
-          unidadId = un.id;
-        }
-        await this.db.query('UPDATE usuarios SET unidad_id=$2 WHERE id=$1', [
-          savedId,
-          unidadId,
-        ]);
-      }
       void this.audit?.record(
         'USUARIO',
         savedId,

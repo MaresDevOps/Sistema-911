@@ -47,6 +47,7 @@ services:
       - DB_NAME=${DB_NAME:-emergency_db}
       - JWT_SECRET=${JWT_SECRET:-changeme}
       - PORT=3000
+      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
       - ASTERISK_HOST=${ASTERISK_HOST:-}
       - ASTERISK_ARI_URL=${ASTERISK_ARI_URL:-}
       - ASTERISK_ARI_USERNAME=${ASTERISK_ARI_USERNAME:-}

@@ -1,3 +1,7 @@
+import { UnitPresenceBadge } from '../components/common/UnitPresenceBadge';
+import { isUnitOnline } from '../services/mapVisibility';
+import { usePresenceClock } from '../services/usePresenceClock';
+import { useConfirmation } from '../context/ConfirmationContext';
 import { useAuth } from '../context/AuthContext';
 import React, { useState, useEffect } from 'react';
 import { NavLink, useNavigate, useSearchParams } from 'react-router-dom';
@@ -16,6 +20,7 @@ import { UnitStatusBadge } from '../components/common/StatusBadges';
 import type { UnitType, UnitStatus, Unit } from '../types/cad.types';
 
 export const UnitsPage: React.FC = () => {
+  const confirmAction = useConfirmation();
   const { units, updateUnitStatus, createUnit, updateUnit, deleteUnit } = useCAD();
   const navigate = useNavigate();
   const [params,setParams] = useSearchParams();
@@ -31,11 +36,14 @@ export const UnitsPage: React.FC = () => {
     setNewVehicle(unit?.vehiculo || '');setNewPlaca(unit?.placa || '');setNewPersonal(unit?.personal.join(', ') || '');
     setNewLat(unit?.latitud == null ? '' : String(unit.latitud));setNewLon(unit?.longitud == null ? '' : String(unit.longitud));setShowAddModal(true);
   };
-  const remove = async (unit: Unit) => {if(window.confirm(`¿Eliminar ${unit.codigo} del catálogo? Su historial se conservará.`)) await deleteUnit(unit.id);};
+  const remove = async (unit: Unit) => {if(await confirmAction({title:'Retirar unidad',message:`${unit.codigo} se retirará del catálogo. Su historial se conservará.`,confirmLabel:'Retirar unidad',tone:'danger'})) await deleteUnit(unit.id);};
 
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState<string>('TODOS');
   const [filterStatus, setFilterStatus] = useState<string>('TODOS');
+  const [onlyOnline, setOnlyOnline] = useState(false);
+  const now = usePresenceClock();
+  const onlineCount = units.filter(unit => isUnitOnline(unit, now)).length;
   const [showAddModal, setShowAddModal] = useState(false);
 
   // Formulario de nueva unidad
@@ -58,7 +66,7 @@ export const UnitsPage: React.FC = () => {
     const matchesType = filterType === 'TODOS' || u.tipo === filterType;
     const matchesStatus = filterStatus === 'TODOS' || u.estado === filterStatus;
 
-    return matchesSearch && matchesType && matchesStatus;
+    return matchesSearch && matchesType && matchesStatus && (!onlyOnline || isUnitOnline(u, now));
   });
 
   const handleCreateUnit = async (e: React.FormEvent) => {
@@ -104,6 +112,10 @@ export const UnitsPage: React.FC = () => {
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900 p-4 text-xs">
+        <div><strong className="text-emerald-300">{onlineCount} en línea</strong><span className="ml-3 text-slate-400">{units.length - onlineCount} sin conexión · {units.length} registradas</span><p className="mt-1 text-slate-500">Conexión: actividad autenticada en los últimos 90 s. No equivale a disponibilidad operativa.</p></div>
+        <label className="flex items-center gap-2 text-slate-300"><input type="checkbox" checked={onlyOnline} onChange={event => setOnlyOnline(event.target.checked)} />Solo en línea</label>
+      </div>
       {/* Modal de Agregar Unidad */}
       {showAddModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -245,6 +257,7 @@ export const UnitsPage: React.FC = () => {
                 <th className="py-3 px-4">Código</th>
                 <th className="py-3 px-4">Tipo</th>
                 <th className="py-3 px-4">Estado Operativo</th>
+                <th className="py-3 px-4">Conexión / GPS</th>
                 <th className="py-3 px-4">Personal a Bordo</th>
                 <th className="py-3 px-4">Usuario Asignado</th>
                 <th className="py-3 px-4">Vehículo</th>
@@ -278,6 +291,7 @@ export const UnitsPage: React.FC = () => {
                       <option value="FUERA_DE_SERVICIO">FUERA DE SERVICIO</option>
                     </select>
                   </td>
+                  <td className="py-3 px-4"><UnitPresenceBadge unit={unit} now={now} /></td>
                   <td className="py-3 px-4 text-slate-300 font-sans">
                     {unit.personal.join(', ')}
                   </td>

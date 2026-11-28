@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Settings, Server, Radio, Database, Shield, Bell, Map, Key } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { useCAD } from '../context/CADContext';
 
 interface AsteriskStatus {
@@ -12,15 +13,16 @@ interface AsteriskStatus {
 
 export const SettingsPage: React.FC = () => {
   const { systemHealth } = useCAD();
+  const { token } = useAuth();
   const [asterisk, setAsterisk] = useState<AsteriskStatus | null>(null);
 
   useEffect(() => {
     const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
-    fetch(`${apiUrl}/api/system/asterisk`)
+    fetch(`${apiUrl}/api/system/asterisk`, { headers: { Authorization: `Bearer ${token}` } })
       .then(res => res.ok ? res.json() : null)
       .then(setAsterisk)
       .catch(() => setAsterisk(null));
-  }, [systemHealth.asterisk]);
+  }, [systemHealth.asterisk, token]);
 
   const ariEndpoint = asterisk?.host ? `http://${asterisk.host}/ari` : 'No configurado';
 

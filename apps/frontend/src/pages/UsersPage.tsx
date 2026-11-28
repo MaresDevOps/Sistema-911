@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Edit, Plus, Search, Shield, UserCheck, X, UserX } from 'lucide-react';
+import { useConfirmation } from '../context/ConfirmationContext';
 import { useAuth } from '../context/AuthContext';
 import type { UserAccount } from '../types/cad.types';
 
@@ -7,6 +8,7 @@ type Role = {id:UserAccount['rol'];nombre:string;descripcion:string};
 type UnitOption = {id:string;codigo:string};
 const empty = { nombre:'',username:'',email:'',rol:'OPERATOR' as UserAccount['rol'],estado:'ACTIVO' as UserAccount['estado'],password:'',unidad_codigo:'' };
 export const UsersPage = () => {
+  const confirmAction = useConfirmation();
   const {token,user} = useAuth();
   const [users,setUsers] = useState<UserAccount[]>([]);
   const [roles,setRoles] = useState<Role[]>([]);
@@ -40,10 +42,10 @@ export const UsersPage = () => {
     catch(e){setError(e instanceof Error?e.message:'No se pudo guardar');}finally{setBusy(false);}
   };
   const disable=async(account:UserAccount)=>{
-    if(!window.confirm(`¿Desactivar a ${account.username}? Perderá el acceso y se conservará su historial.`))return;
+    if(busy || !await confirmAction({title:'Desactivar usuario',message:`${account.username} perderá el acceso al sistema. Su historial y auditoría se conservarán.`,confirmLabel:'Desactivar usuario',tone:'danger'}))return;
     setBusy(true);setError('');try{await request(`/${account.id}`,'DELETE');await load();}catch(e){setError(e instanceof Error?e.message:'No se pudo desactivar');}finally{setBusy(false);}
   };
-  const edit=(account?:UserAccount)=>{setEditing(account?.id || null);setForm(account?{nombre:account.nombre,username:account.username,email:account.email,rol:account.rol,estado:account.estado,password:'',unidad_codigo:account.unidad_codigo||''}:empty);setError('');setOpen(true);};
+  const edit=(account?:UserAccount)=>{setEditing(account?.id || null);setForm(account?{nombre:account.nombre,username:account.username,email:account.email,rol:account.rol,estado:account.estado,password:'',unidad_codigo:account.rol==='UNIT'?(account.unidad_codigo||''):''}:empty);setError('');setOpen(true);};
   if(user?.role!=='ADMIN')return <div className="rounded-xl border border-slate-800 bg-slate-900 p-6"><Shield className="mb-3 text-amber-400"/><h1 className="text-lg font-semibold">Acceso reservado a administradores</h1><p className="mt-2 text-slate-400">Tu rol permite trabajar con la operación, pero no administrar cuentas.</p></div>;
   const filtered=users.filter(account=>`${account.nombre} ${account.username} ${account.email}`.toLowerCase().includes(query.toLowerCase()));
   const field='mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white focus:border-blue-400 focus:outline-none';
@@ -58,8 +60,8 @@ export const UsersPage = () => {
       {error&&<p role="alert" className="text-sm text-red-300">{error}</p>}
       <label className="block text-xs text-slate-400">Nombre completo<input required maxLength={150} value={form.nombre} onChange={e=>setForm({...form,nombre:e.target.value})} className={field}/></label>
       <div className="grid gap-4 sm:grid-cols-2"><label className="text-xs text-slate-400">Usuario<input required pattern="[a-zA-Z0-9_.\-]{3,50}" maxLength={50} autoComplete="off" value={form.username} onChange={e=>setForm({...form,username:e.target.value})} className={field}/></label><label className="text-xs text-slate-400">Correo<input type="email" maxLength={254} value={form.email} onChange={e=>setForm({...form,email:e.target.value})} className={field}/></label></div>
-      <div className="grid grid-cols-2 gap-4"><label className="text-xs text-slate-400">Rol<select value={form.rol} onChange={e=>setForm({...form,rol:e.target.value as UserAccount['rol']})} className={field}>{roles.map(role=><option key={role.id} value={role.id}>{role.nombre}</option>)}</select></label><label className="text-xs text-slate-400">Estado<select value={form.estado} onChange={e=>setForm({...form,estado:e.target.value as UserAccount['estado']})} className={field}><option value="ACTIVO">Activo</option><option value="INACTIVO">Inactivo</option></select></label></div>
-      <label className="block text-xs text-slate-400">Unidad asignada (solo para rol Unidad)<select value={form.unidad_codigo} onChange={e=>setForm({...form,unidad_codigo:e.target.value})} className={field}><option value="">Sin unidad</option>{unitOptions.map(unit=><option key={unit.id} value={unit.codigo}>{unit.codigo}</option>)}</select></label>
+      <div className="grid grid-cols-2 gap-4"><label className="text-xs text-slate-400">Rol<select value={form.rol} onChange={e=>setForm({...form,rol:e.target.value as UserAccount['rol'],unidad_codigo:e.target.value==='UNIT'?form.unidad_codigo:''})} className={field}>{roles.map(role=><option key={role.id} value={role.id}>{role.nombre}</option>)}</select></label><label className="text-xs text-slate-400">Estado<select value={form.estado} onChange={e=>setForm({...form,estado:e.target.value as UserAccount['estado']})} className={field}><option value="ACTIVO">Activo</option><option value="INACTIVO">Inactivo</option></select></label></div>
+      <label className="block text-xs text-slate-400">Unidad asignada (solo para rol Unidad)<select disabled={form.rol!=='UNIT'} required={form.rol==='UNIT'} value={form.unidad_codigo} onChange={e=>setForm({...form,unidad_codigo:e.target.value})} className={field}><option value="">Sin unidad</option>{unitOptions.map(unit=><option key={unit.id} value={unit.codigo}>{unit.codigo}</option>)}</select></label>
       <label className="block text-xs text-slate-400">{editing?'Nueva contraseña (opcional)':'Contraseña'}<input type="password" autoComplete="new-password" required={!editing} minLength={8} maxLength={72} value={form.password} onChange={e=>setForm({...form,password:e.target.value})} className={field}/><span className="mt-1 block text-slate-500">{editing?'Déjala vacía para conservar la actual.':'Mínimo 8 caracteres.'}</span></label>
       <div className="flex justify-end gap-3 border-t border-slate-800 pt-4"><button type="button" disabled={busy} onClick={()=>setOpen(false)} className="rounded-lg px-4 py-2 text-sm text-slate-300">Cancelar</button><button disabled={busy} className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold disabled:opacity-50">{busy?'Guardando…':'Guardar usuario'}</button></div>
     </form></section></div>}

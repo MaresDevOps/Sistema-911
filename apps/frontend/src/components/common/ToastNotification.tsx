@@ -22,7 +22,7 @@ export const ToastNotification: React.FC = () => {
   };
 
   return (
-    <div className="fixed bottom-6 right-6 z-50 animate-in fade-in slide-in-from-bottom-5 duration-200">
+    <div role={toast.type === 'error' || toast.type === 'warning' ? 'alert' : 'status'} aria-atomic="true" className="fixed bottom-6 right-4 left-4 sm:left-auto sm:right-6 z-50 animate-in fade-in slide-in-from-bottom-5 duration-200">
       <div className={`flex items-center gap-3 px-4 py-3 rounded-xl border backdrop-blur-md shadow-2xl font-mono text-xs max-w-md ${borders[toast.type]}`}>
         {icons[toast.type]}
         <div className="flex-1 text-slate-100 font-medium">
@@ -31,6 +31,7 @@ export const ToastNotification: React.FC = () => {
         <button
           onClick={clearToast}
           className="text-slate-400 hover:text-white p-1 rounded-md transition-colors"
+          aria-label="Cerrar notificación"
           title="Cerrar notificación"
         >
           <X className="w-3.5 h-3.5" />

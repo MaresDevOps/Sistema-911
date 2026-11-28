@@ -129,9 +129,17 @@ Operaciones disponibles:
 
 Consultar `apps/backend/src/units/units.controller.ts` para los verbos HTTP y cuerpos vigentes antes de implementar un cliente.
 
-Eventos de sincronización: `units:changed`, `incidents:changed`, `unit:location` y `calls:changed`. Socket.IO utiliza su ruta propia `/socket.io`, no el prefijo REST `/api`.
+Socket.IO utiliza su ruta propia `/socket.io`, no el prefijo REST `/api`. El cliente debe enviar el JWT en el handshake: `io(baseUrl, { auth: { token } })`. Emitir `authenticate` sin un handshake válido no concede acceso. Las sesiones caducadas o desactivadas se desconectan; los cambios de rol o unidad se revalidan cada 15 segundos.
+
+La consola recibe eventos `incidents:changed`, `unit:location` y `calls:changed` en una sala de personal autenticado. Las cuentas de unidad no reciben esos datos globales: escuchan `units:changed` como aviso sin datos personales y vuelven a consultar `/api/units/me`. Mantener también polling de respaldo y manejar `connect_error`.
 
 Flujo operativo: despacho → aceptación → en camino → en sitio → resolución y liberación. La API valida los cambios de estado y la pertenencia de la unidad en las operaciones propias.
+
+La presencia es independiente del estado operativo: `en_linea` exige actividad autenticada de una cuenta de unidad activa en los últimos 90 segundos. `GET /units/me`, el GPS válido y una conexión Socket.IO de unidad autenticada renuevan esa actividad. La app debe mantener consultas periódicas o GPS mientras esté en servicio; cerrar o perder la conexión puede tardar hasta 90 segundos en reflejarse como desconexión. La consola consulta presencia cada 15 segundos y deja caducar los indicadores aun si pierde acceso a la API.
+
+Solo se dibujan unidades en línea con GPS recibido en los últimos 120 segundos. Coordenadas guardadas, edición del catálogo o estado `DISPONIBLE` no demuestran conexión. Las unidades sin GPS reciente siguen visibles en el catálogo, pero no en el mapa. Los incidentes resueltos y cancelados permanecen consultables en Incidentes y se excluyen de los mapas operativos.
+
+Aplicar la migración `1795900000000_unit-presence.js` antes de arrancar esta versión del backend. No rellena fechas para unidades antiguas: deben reportar actividad real para aparecer en línea.
 
 ## Verificación
 
@@ -179,7 +187,11 @@ Las variables de Vite se incorporan al compilar: cambiarlas exige reconstruir el
 
 - No publicar `.env`, claves SSH, certificados privados, respaldos o registros con datos personales.
 - Cambiar todas las cuentas y contraseñas de demostración antes de exponer una instalación.
-- Revisar los permisos REST y de Socket.IO y las políticas CORS según el entorno.
+- Configurar `JWT_SECRET` con un valor propio de al menos 32 caracteres; el backend rechaza el secreto de ejemplo o uno demasiado corto.
+- Configurar `CORS_ORIGINS` con los orígenes web permitidos separados por comas. El valor predeterminado admite únicamente Vite local; CORS no sustituye autenticación ni un firewall.
+- Los operadores atienden llamadas, incidentes y despacho; reportes y auditoría requieren supervisor o administrador. La administración de usuarios es exclusiva del administrador. Las cuentas `UNIT` acceden a su sesión y a `/units/me/*`; pueden leer y agregar notas exclusivamente al incidente asignado. Solo pueden finalizarlo con `RESUELTO` tras aceptar y marcar `EN_SITIO`, nunca cancelar incidentes ni liberar otras unidades.
+- El login limita a 10 intentos por cuenta en 15 minutos por proceso. Para múltiples réplicas y defensa contra abuso distribuido se requiere un limitador compartido y controles en el proxy.
+- Al crear o editar una cuenta `UNIT`, indicar `unidad_codigo`; los demás roles no pueden vincularse a una unidad.
 - El softphone conserva credenciales SIP en el almacenamiento del navegador para reconexión; considerar este riesgo en equipos compartidos.
 - El despliegue con un único servidor de datos o telefonía no ofrece alta disponibilidad por sí mismo.
 - Usar únicamente información ficticia para demostraciones y capturas públicas.

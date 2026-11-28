@@ -25,6 +25,8 @@ import {
   Pie, 
   Cell 
 } from 'recharts';
+import { isIncidentOpen, isUnitOnline } from '../services/mapVisibility';
+import { usePresenceClock } from '../services/usePresenceClock';
 import { useCAD } from '../context/CADContext';
 import { useAuth } from '../context/AuthContext';
 import { PriorityBadge, IncidentStatusBadge, CallStatusBadge, UnitStatusBadge } from '../components/common/StatusBadges';
@@ -80,7 +82,10 @@ export const DashboardPage: React.FC = () => {
 
   // Métricas Clave Solicitadas
   const activeCallsCount = activeCall ? 1 : 0;
-  const openIncidentsCount = incidents.filter(i => i.estado !== 'RESUELTO' && i.estado !== 'CANCELADO').length;
+  const openIncidents = incidents.filter(isIncidentOpen);
+  const openIncidentsCount = openIncidents.length;
+  const now = usePresenceClock();
+  const onlineUnitsCount = units.filter(unit => isUnitOnline(unit, now)).length;
   const availableOperatorsCount = operators.filter(o => o.estado === 'DISPONIBLE').length;
   const availableUnitsCount = units.filter(u => u.estado === 'DISPONIBLE').length;
 
@@ -180,7 +185,7 @@ export const DashboardPage: React.FC = () => {
               {availableUnitsCount} <span className="text-sm text-slate-500 font-normal">/ {units.length}</span>
             </span>
             <span className="text-[10px] font-mono text-slate-500">
-              Policía, Médico, Bomberos
+              {onlineUnitsCount} en línea · {units.length - onlineUnitsCount} sin conexión
             </span>
           </div>
           <div className="w-12 h-12 rounded-xl bg-purple-500/10 border border-purple-500/30 flex items-center justify-center text-purple-400">
@@ -299,7 +304,7 @@ export const DashboardPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60">
-                {incidents.slice(0, 5).map((inc) => (
+                {openIncidents.slice(0, 5).map((inc) => (
                   <tr 
                     key={inc.id}
                     onClick={() => navigate(`/incidents/${inc.id}`)}

@@ -10,17 +10,25 @@ import {
   AlertTriangle,
   ArrowRight
 } from 'lucide-react';
+import { isIncidentOpen, isUnitOnline, isUnitVisibleOnMap } from '../services/mapVisibility';
+import { usePresenceClock } from '../services/usePresenceClock';
+import { useConfirmation } from '../context/ConfirmationContext';
 import { useCAD } from '../context/CADContext';
 import { TacticalMap } from '../components/maps/TacticalMap';
 import { PriorityBadge, IncidentStatusBadge, UnitStatusBadge } from '../components/common/StatusBadges';
 import type { Incident, Unit } from '../types/cad.types';
 
 export const MapPage: React.FC = () => {
+  const confirmAction = useConfirmation();
+  const [closing, setClosing] = useState(false);
   const { incidents, units, updateIncidentStatus, deleteIncident } = useCAD();
   const navigate = useNavigate();
 
-  const [selectedIncident, setSelectedIncident] = useState<Incident | null>(incidents[0] || null);
-  const [selectedUnit, setSelectedUnit] = useState<Unit | null>(null);
+  const [incidentSelection, setSelectedIncident] = useState<Incident | null>(null);
+  const [unitSelection, setSelectedUnit] = useState<Unit | null>(null);
+  const now = usePresenceClock();
+  const onlineUnits = units.filter(unit => isUnitOnline(unit, now));
+  const mapUnits = onlineUnits.filter(unit => isUnitVisibleOnMap(unit, now));
 
   // Filtros de mapa
   const [showPolice, setShowPolice] = useState(true);
@@ -29,20 +37,23 @@ export const MapPage: React.FC = () => {
   const [showCriticalOnly, setShowCriticalOnly] = useState(false);
 
   const filteredIncidents = incidents.filter(i => {
+    if (!isIncidentOpen(i)) return false;
     if (showCriticalOnly && i.prioridad !== 'CRITICA') return false;
     return true;
   });
 
-  const filteredUnits = units.filter(u => {
+  const filteredUnits = mapUnits.filter(u => {
     if (u.tipo === 'POLICIA' && !showPolice) return false;
     if (u.tipo === 'AMBULANCIA' && !showAmbulance) return false;
     if (u.tipo === 'BOMBEROS' && !showFire) return false;
     return true;
   });
 
-  const mapCenter: [number, number] | null = selectedIncident?.latitud && selectedIncident?.longitud
+  const selectedIncident = filteredIncidents.find(incident => incident.id === incidentSelection?.id) || null;
+  const selectedUnit = filteredUnits.find(unit => unit.id === unitSelection?.id) || null;
+  const mapCenter: [number, number] | null = selectedIncident?.latitud != null && selectedIncident.longitud != null
     ? [selectedIncident.latitud, selectedIncident.longitud]
-    : selectedUnit?.latitud && selectedUnit?.longitud
+    : selectedUnit?.latitud != null && selectedUnit.longitud != null
     ? [selectedUnit.latitud, selectedUnit.longitud]
     : null;
 
@@ -60,6 +71,10 @@ export const MapPage: React.FC = () => {
             <span className="text-[10px] text-slate-500">AVL GPS CDMX</span>
           </div>
 
+          <div className="rounded-lg border border-emerald-900/50 bg-emerald-950/20 p-2 text-emerald-300">
+            <p>{onlineUnits.length} de {units.length} unidades en línea · {mapUnits.length} con GPS reciente</p>
+            <p className="mt-1 text-[10px] text-slate-400">Solo se muestran conexiones recientes y ubicaciones vigentes. Los incidentes cerrados siguen en Incidentes.</p>
+          </div>
           <div className="grid grid-cols-2 gap-2">
             <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
               <input
@@ -68,7 +83,7 @@ export const MapPage: React.FC = () => {
                 onChange={(e) => setShowPolice(e.target.checked)}
                 className="rounded bg-slate-950 border-slate-700 text-blue-600"
               />
-              <span className="text-[11px]">Policía ({units.filter(u=>u.tipo==='POLICIA').length})</span>
+              <span className="text-[11px]">Policía ({mapUnits.filter(u=>u.tipo==='POLICIA').length})</span>
             </label>
 
             <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
@@ -78,7 +93,7 @@ export const MapPage: React.FC = () => {
                 onChange={(e) => setShowAmbulance(e.target.checked)}
                 className="rounded bg-slate-950 border-slate-700 text-emerald-600"
               />
-              <span className="text-[11px]">Ambulancias ({units.filter(u=>u.tipo==='AMBULANCIA').length})</span>
+              <span className="text-[11px]">Ambulancias ({mapUnits.filter(u=>u.tipo==='AMBULANCIA').length})</span>
             </label>
 
             <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
@@ -88,7 +103,7 @@ export const MapPage: React.FC = () => {
                 onChange={(e) => setShowFire(e.target.checked)}
                 className="rounded bg-slate-950 border-slate-700 text-orange-600"
               />
-              <span className="text-[11px]">Bomberos ({units.filter(u=>u.tipo==='BOMBEROS').length})</span>
+              <span className="text-[11px]">Bomberos ({mapUnits.filter(u=>u.tipo==='BOMBEROS').length})</span>
             </label>
 
             <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
@@ -198,20 +213,22 @@ export const MapPage: React.FC = () => {
             {!['RESUELTO', 'CANCELADO'].includes(selectedIncident.estado) && (
               <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-900">
                 <button
-                  onClick={() => {
-                    if (window.confirm(`¿Marcar ${selectedIncident.folio} como RESUELTO?`)) {
-                      void updateIncidentStatus(selectedIncident.id, 'RESUELTO');
-                    }
+                  disabled={closing}
+                  onClick={async () => {
+                    if (closing || !await confirmAction({ title: 'Resolver incidente', message: `${selectedIncident.folio} se marcará como resuelto, saldrá del mapa y sus unidades quedarán liberadas. Podrás consultarlo en Incidentes.`, confirmLabel: 'Resolver incidente', tone: 'success' })) return;
+                    setClosing(true);
+                    try { await updateIncidentStatus(selectedIncident.id, 'RESUELTO'); } finally { setClosing(false); }
                   }}
                   className="py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-[11px] transition-colors"
                 >
                   RESOLVER
                 </button>
                 <button
-                  onClick={() => {
-                    if (window.confirm(`¿Cancelar el incidente ${selectedIncident.folio}? Se conserva su historial.`)) {
-                      void deleteIncident(selectedIncident.id);
-                    }
+                  disabled={closing}
+                  onClick={async () => {
+                    if (closing || !await confirmAction({ title: 'Cancelar incidente', message: `${selectedIncident.folio} se cancelará, saldrá del mapa y sus unidades quedarán liberadas. Su historial se conservará.`, confirmLabel: 'Cancelar incidente', tone: 'danger' })) return;
+                    setClosing(true);
+                    try { await deleteIncident(selectedIncident.id); } finally { setClosing(false); }
                   }}
                   className="py-2 rounded-lg border border-red-900/60 text-red-400 hover:bg-red-950/40 font-bold text-[11px] transition-colors"
                 >

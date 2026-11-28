@@ -15,6 +15,7 @@ import {
   AlertTriangle,
   Trash2
 } from 'lucide-react';
+import { useConfirmation } from '../context/ConfirmationContext';
 import { useCAD } from '../context/CADContext';
 import { useAuth } from '../context/AuthContext';
 import { PriorityBadge, IncidentStatusBadge, UnitStatusBadge } from '../components/common/StatusBadges';
@@ -23,6 +24,7 @@ import { TacticalMap } from '../components/maps/TacticalMap';
 import type { IncidentStatus, Incident, Unit } from '../types/cad.types';
 
 export const IncidentDetailPage: React.FC = () => {
+  const confirmAction = useConfirmation();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { 
@@ -96,7 +98,7 @@ export const IncidentDetailPage: React.FC = () => {
   };
 
   const handleDelete = async () => {
-    if (window.confirm(`¿Estás seguro de cancelar el incidente con Folio ${incident.folio}?`)) {
+    if (await confirmAction({ title: 'Cancelar incidente', message: `Se cancelará ${incident.folio} y se liberarán sus unidades. El historial se conservará.`, confirmLabel: 'Cancelar incidente', tone: 'danger' })) {
       if (!await deleteIncident(incident.id)) return;
       navigate('/incidents');
     }

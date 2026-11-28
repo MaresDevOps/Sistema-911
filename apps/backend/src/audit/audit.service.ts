@@ -39,7 +39,7 @@ export class AuditService {
           JSON.stringify({ detalle, ...datosNuevos }),
         ],
       );
-      this.eventsGateway.server?.emit('audit:changed', { entidad, accion });
+      this.eventsGateway.server?.to('supervisors').emit('audit:changed', { entidad, accion });
     } catch (error: any) {
       this.logger.warn(
         `No se pudo registrar evento de auditoría '${accion}': ${error?.message || error}`,

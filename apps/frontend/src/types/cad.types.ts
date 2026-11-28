@@ -105,6 +105,13 @@ export interface Unit {
   incidente_asignado?: string;
   incidente_id?: string;
   usuario_asignado?: string | null;
+  en_linea?: boolean;
+  gps_reciente?: boolean;
+  ultima_conexion?: string | null;
+  ultima_ubicacion?: string | null;
+  presencia_verificada_en?: string | null;
+  presencia_hasta?: number;
+  gps_hasta?: number;
   incidente_detalle?: {
     folio: string;
     tipo_incidente: string;

@@ -1,3 +1,4 @@
+import { withPresenceDeadlines } from '../services/mapVisibility';
 import { sipService } from '../services/sip';
 import { useAuth } from './AuthContext';
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
@@ -70,13 +71,14 @@ interface CADContextType {
   releaseUnitFromIncident: (incidentId: string, unitId: string) => Promise<boolean>;
 
   // Utilidades del sistema
-  resetToDefaultData: () => void;
+  resetToDefaultData: () => Promise<void>;
 }
 
 const CADContext = createContext<CADContextType | null>(null);
 
 export const CADProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
+  const canUseConsole = !!user && ['ADMIN', 'SUPERVISOR', 'OPERATOR'].includes(user.role);
   const [systemHealth, setSystemHealth] = useState<SystemHealth>(initialSystemHealth);
 
   const [incidents, setIncidents] = useState<Incident[]>([]);
@@ -114,7 +116,7 @@ export const CADProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const [savedIncidents, savedUnits] = await Promise.all([
       request('incidents', 'GET', undefined, signal), request('units', 'GET', undefined, signal),
     ]);
-    if (!signal?.aborted) { setIncidents(savedIncidents); setUnits(savedUnits); }
+    if (!signal?.aborted) { setIncidents(savedIncidents); setUnits(savedUnits.map((unit: Unit) => withPresenceDeadlines(unit))); }
   }, [request]);
 
   const refreshCalls = useCallback(async (signal?: AbortSignal) => {
@@ -130,7 +132,7 @@ export const CADProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     const controller = new AbortController();
     setIncidents([]); setUnits([]); setCallsHistory([]); setOperators([]);
-    if (!token) return () => controller.abort();
+    if (!token || !canUseConsole) return () => controller.abort();
     let running = false;
     const load = async () => {
       if (running) return;
@@ -150,7 +152,23 @@ export const CADProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // con Socket.IO activo los cambios llegan por eventos en tiempo real.
     const timer = setInterval(() => { if (!socketAlive.current) void load(); }, 10000);
     return () => { controller.abort(); clearInterval(timer); };
-  }, [token, refresh, refreshCalls, refreshOperators, showToast]);
+  }, [token, canUseConsole, refresh, refreshCalls, refreshOperators, showToast]);
+
+  useEffect(() => {
+    if (!token || !canUseConsole) return;
+    const controller = new AbortController();
+    let running = false;
+    const timer = setInterval(async () => {
+      if (running) return;
+      running = true;
+      try {
+        const rows: Unit[] = await request('units', 'GET', undefined, controller.signal);
+        if (!controller.signal.aborted) setUnits(rows.map(unit => withPresenceDeadlines(unit)));
+      } catch {
+      } finally { running = false; }
+    }, 15000);
+    return () => { controller.abort(); clearInterval(timer); };
+  }, [token, canUseConsole, request]);
 
   const clearToast = useCallback(() => {
     setToast(null);
@@ -161,12 +179,13 @@ export const CADProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!toast) return;
     const timer = setTimeout(() => {
       setToast(null);
-    }, 4000);
+    }, toast.type === 'error' ? 10000 : toast.type === 'warning' ? 7000 : 4000);
     return () => clearTimeout(timer);
   }, [toast]);
 
   // Comprobar estado del backend y Asterisk ARI real
   useEffect(() => {
+    if (!token || !canUseConsole) return;
     let isMounted = true;
     const checkBackend = async () => {
       try {
@@ -177,7 +196,7 @@ export const CADProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (res.ok) {
           let asteriskStatus: 'CONECTADO' | 'DESCONECTADO' = 'DESCONECTADO';
           try {
-            const astRes = await fetch(`${apiUrl}/api/system/asterisk`, { signal: AbortSignal.timeout(3000) });
+            const astRes = await fetch(`${apiUrl}/api/system/asterisk`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(3000) });
             if (astRes.ok) {
               const astData = await astRes.json();
               if (astData.connected && astData.ari) {
@@ -225,14 +244,16 @@ export const CADProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isMounted = false;
       clearInterval(interval);
     };
-  }, []);
+  }, [token, canUseConsole]);
 
   // Escuchar eventos en tiempo real de Asterisk vía WebSocket (Socket.IO)
   useEffect(() => {
+    if (!token || !canUseConsole) return;
     let socket: Socket | null = null;
     try {
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
       socket = io(apiUrl, {
+        auth: { token },
         transports: ['websocket', 'polling'],
         reconnection: true,
         reconnectionDelay: 2000,
@@ -298,7 +319,7 @@ export const CADProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         socket.disconnect();
       }
     };
-  }, [showToast, refresh, refreshCalls]);
+  }, [token, canUseConsole, showToast, refresh, refreshCalls]);
 
   useEffect(() => sipService.subscribe(event => {
     if (event.type === 'status') {
@@ -535,10 +556,13 @@ export const CADProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     mutate(`units/${unitId}/status`, 'PATCH', { status }, 'Estado de unidad guardado');
 
   // Recargar todos los datos desde PostgreSQL
-  const resetToDefaultData = () => {
-    void Promise.all([refresh(), refreshCalls(), refreshOperators()])
-      .catch(() => showToast('No se pudieron recargar los datos', 'error'));
-    showToast('Datos recargados desde PostgreSQL', 'info');
+  const resetToDefaultData = async () => {
+    try {
+      await Promise.all([refresh(), refreshCalls(), refreshOperators()]);
+      showToast('Datos actualizados desde el servidor', 'success');
+    } catch {
+      showToast('No se pudieron actualizar todos los datos. Comprueba la conexión e inténtalo de nuevo.', 'error');
+    }
   };
 
   return (

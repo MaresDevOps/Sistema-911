@@ -14,7 +14,8 @@ export const normalizeRole = (role: string) =>
     operador: 'OPERATOR',
     operator: 'OPERATOR',
     unidad: 'UNIT',
-  })[role?.toLowerCase()] || 'OPERATOR';
+    unit: 'UNIT',
+  })[role?.toLowerCase()] || 'UNKNOWN';
 @Injectable()
 export class RolesGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
@@ -22,11 +23,8 @@ export class RolesGuard implements CanActivate {
     const allowed = this.reflector.getAllAndOverride<string[]>('cad_roles', [
       context.getHandler(),
       context.getClass(),
-    ]);
-    if (
-      allowed &&
-      !allowed.includes(context.switchToHttp().getRequest().user?.role)
-    )
+    ]) ?? ['ADMIN', 'SUPERVISOR', 'OPERATOR'];
+    if (!allowed.includes(context.switchToHttp().getRequest().user?.role))
       throw new ForbiddenException('Tu rol no permite esta operación');
     return true;
   }

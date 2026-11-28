@@ -6,17 +6,19 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { DataSource } from 'typeorm';
-import { normalizeRole } from './roles.guard';
+import { Reflector } from '@nestjs/core';
+import { normalizeRole, RolesGuard } from './roles.guard';
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
   constructor(
     private readonly jwtService: JwtService,
     private readonly database: DataSource,
+    private readonly reflector: Reflector = new Reflector(),
   ) {}
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
     const header = request.headers.authorization;
-    if (!header?.startsWith('Bearer '))
+    if (typeof header !== 'string' || !header.startsWith('Bearer '))
       throw new UnauthorizedException('Token de autenticación requerido');
     let payload: any;
     try {
@@ -40,6 +42,6 @@ export class JwtAuthGuard implements CanActivate {
       role: normalizeRole(user.rol),
       unidad_id: user.unidad_id || null,
     };
-    return true;
+    return new RolesGuard(this.reflector).canActivate(context);
   }
 }

@@ -4,6 +4,8 @@ import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 import type { Incident, Unit } from '../../types/cad.types';
 import { PriorityBadge } from '../common/StatusBadges';
+import { isIncidentOpen, isUnitVisibleOnMap } from '../../services/mapVisibility';
+import { usePresenceClock } from '../../services/usePresenceClock';
 
 // Solución para iconos en Leaflet con Vite
 delete (L.Icon.Default.prototype as any)._getIconUrl;
@@ -68,7 +70,7 @@ function MapCenterController({ center }: { center?: [number, number] | null }) {
     if (center && center[0] != null && center[1] != null) {
       map.flyTo(center, 15, { duration: 1.2 });
     }
-  }, [center, map]);
+  }, [center?.[0], center?.[1], map]);
   return null;
 }
 
@@ -112,9 +114,12 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
   heightClass = 'h-full min-h-[400px]',
 }) => {
   const defaultCenter: [number, number] = [19.4326, -99.1332]; // CDMX Centro
+  const now = usePresenceClock();
+  const visibleIncidents = incidents.filter(isIncidentOpen);
+  const visibleUnits = units.filter(unit => isUnitVisibleOnMap(unit, now));
   const markerPoints: [number, number][] = [
-    ...incidents.map(i => [i.latitud, i.longitud] as [number, number]),
-    ...units.map(u => [u.latitud, u.longitud] as [number, number]),
+    ...visibleIncidents.map(i => [i.latitud, i.longitud] as [number, number]),
+    ...visibleUnits.map(u => [u.latitud, u.longitud] as [number, number]),
   ].filter(p => p[0] != null && p[1] != null);
 
   return (
@@ -138,7 +143,7 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
         <ZoomControl position="bottomright" />
 
         {/* Marcadores de Incidentes */}
-        {incidents.map((inc) => {
+        {visibleIncidents.map((inc) => {
           if (inc.latitud == null || inc.longitud == null) return null;
           return (
             <Marker
@@ -167,7 +172,7 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
         })}
 
         {/* Marcadores de Unidades */}
-        {units.map((unit) => {
+        {visibleUnits.map((unit) => {
           if (unit.latitud == null || unit.longitud == null) return null;
           return (
             <Marker
@@ -185,7 +190,9 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
                     <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 font-semibold">{unit.tipo}</span>
                   </div>
                   <p className="text-[11px] text-slate-600">{unit.vehiculo}</p>
+                  <p className="text-[10px] font-mono text-emerald-700 font-bold">EN LÍNEA · GPS reciente</p>
                   <p className="text-[10px] font-mono text-blue-600 font-bold">Estado: {unit.estado}</p>
+                  <p className="text-[10px] text-slate-500">GPS: {unit.ultima_ubicacion ? new Date(unit.ultima_ubicacion).toLocaleTimeString('es-MX') : 'Sin reporte'}</p>
                 </div>
               </Popup>
             </Marker>

@@ -3,6 +3,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import { DataSource } from 'typeorm';
@@ -53,7 +54,8 @@ export class IncidentsService {
   ) {}
 
   private notify(payload: Record<string, unknown> = {}) {
-    this.eventsGateway?.server?.emit('incidents:changed', payload);
+    this.eventsGateway?.server?.to('staff').emit('incidents:changed', payload);
+    this.eventsGateway?.server?.emit('units:changed', {});
   }
 
   private log(
@@ -103,8 +105,11 @@ export class IncidentsService {
     return rows.map((row) => this.present(row));
   }
 
-  async findOne(id: string) {
-    const rows = await this.dataSource.query(`${SELECT} WHERE i.id = $1`, [id]);
+  async findOne(id: string, unidadId?: string) {
+    const rows = await this.dataSource.query(`${SELECT} WHERE i.id = $1
+      AND ($2::uuid IS NULL OR EXISTS (SELECT 1 FROM incidentes_unidades scope
+        WHERE scope.incidente_id=i.id AND scope.unidad_id=$2 AND scope.fecha_liberacion IS NULL
+        AND scope.estado NOT IN ('liberado','rechazado')))`, [id, unidadId || null]);
     if (!rows.length) throw new NotFoundException('Incidente no encontrado');
     return this.present(rows[0]);
   }
@@ -321,7 +326,19 @@ export class IncidentsService {
     return incident;
   }
 
-  async addNote(id: string, text: unknown, username: string) {
+  private async requireUnitAssignment(manager: any, incidentId: string, unidadId: string, completion = false) {
+    const [assignment] = await manager.query(
+      `SELECT d.id,d.fecha_aceptacion,u.estado FROM incidentes_unidades d JOIN unidades u ON u.id=d.unidad_id
+       WHERE d.incidente_id=$1 AND d.unidad_id=$2 AND d.fecha_liberacion IS NULL
+       AND d.estado NOT IN ('liberado','rechazado') AND u.eliminado_at IS NULL FOR UPDATE OF d,u`,
+      [incidentId, unidadId],
+    );
+    if (!assignment) throw new ForbiddenException('El incidente no está asignado a tu unidad');
+    if (completion && (!assignment.fecha_aceptacion || assignment.estado !== 'en_sitio'))
+      throw new ConflictException('Acepta el despacho y marca EN_SITIO antes de finalizar');
+  }
+
+  async addNote(id: string, text: unknown, username: string, unidadId?: string) {
     if (typeof text !== 'string' || !text.trim() || text.length > 10000)
       throw new BadRequestException('Nota inválida');
     await this.dataSource.transaction(async (manager) => {
@@ -330,6 +347,7 @@ export class IncidentsService {
         [id],
       );
       if (!row) throw new NotFoundException('Incidente no encontrado');
+      if (unidadId) await this.requireUnitAssignment(manager, id, unidadId);
       const details = {
         ...row.datos_cad,
         notas: [
@@ -362,7 +380,9 @@ export class IncidentsService {
     return incident;
   }
 
-  async changeStatus(id: string, status: string, username: string) {
+  async changeStatus(id: string, status: string, username: string, unidadId?: string) {
+    if (unidadId && status !== 'RESUELTO')
+      throw new ForbiddenException('La unidad solo puede finalizar su incidente asignado');
     const map = {
       CREADO: 'recibido',
       OPERADOR_ASIGNADO: 'en_atencion',
@@ -380,6 +400,7 @@ export class IncidentsService {
         [id],
       );
       if (!row) throw new NotFoundException('Incidente no encontrado');
+      if (unidadId) await this.requireUnitAssignment(manager, id, unidadId, true);
       if (row.estado === map[status]) return;
       if (['finalizado', 'cancelado'].includes(row.estado))
         throw new ConflictException('El incidente ya está cerrado');

@@ -94,7 +94,11 @@ export const Sidebar: React.FC = () => {
           Operación CAD
         </div>
         
-        {links.filter(link => link.to !== '/users' || user?.role === 'ADMIN').map((link) => {
+        {links.filter(link => {
+          if (['/users', '/settings', '/system'].includes(link.to)) return user?.role === 'ADMIN';
+          if (['/reports', '/history'].includes(link.to)) return ['ADMIN', 'SUPERVISOR'].includes(user?.role || '');
+          return ['ADMIN', 'SUPERVISOR', 'OPERATOR'].includes(user?.role || '');
+        }).map((link) => {
           const Icon = link.icon;
           return (
             <NavLink

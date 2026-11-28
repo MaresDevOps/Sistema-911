@@ -21,7 +21,7 @@ require('dotenv').config({quiet:true});
   const session=await auth.login({username:input.username,password:input.password});
   assert.equal(session.user.id,created.id);assert.equal(session.user.role,'OPERATOR');
   const request={headers:{authorization:`Bearer ${session.token}`}};
-  const context={switchToHttp:()=>({getRequest:()=>request})};
+  const context={switchToHttp:()=>({getRequest:()=>request}),getHandler:()=>()=>{},getClass:()=>class {}};
   await guard.canActivate(context);assert.equal(request.user.role,'OPERATOR');
   const handler=()=>{};Reflect.defineMetadata('cad_roles',['ADMIN'],handler);
   const roleContext={...context,getHandler:()=>handler,getClass:()=>class {}};

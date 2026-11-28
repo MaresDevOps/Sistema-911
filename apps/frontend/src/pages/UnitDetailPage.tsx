@@ -1,3 +1,6 @@
+import { useConfirmation } from '../context/ConfirmationContext';
+import { UnitPresenceBadge } from '../components/common/UnitPresenceBadge';
+import { usePresenceClock } from '../services/usePresenceClock';
 import { useAuth } from '../context/AuthContext';
 import React from 'react';
 import { useParams, useNavigate, NavLink } from 'react-router-dom';
@@ -16,6 +19,8 @@ import { TacticalMap } from '../components/maps/TacticalMap';
 import type { UnitStatus } from '../types/cad.types';
 
 export const UnitDetailPage: React.FC = () => {
+  const confirmAction = useConfirmation();
+  const now = usePresenceClock();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { units, updateUnitStatus, deleteUnit } = useCAD();
@@ -55,6 +60,7 @@ export const UnitDetailPage: React.FC = () => {
                 UNIDAD {unit.codigo}
               </h1>
               <UnitStatusBadge status={unit.estado} />
+              <UnitPresenceBadge unit={unit} now={now} />
             </div>
             <p className="text-xs text-slate-400 font-mono mt-0.5">
               Tipo: {unit.tipo} • Placa: {unit.placa} • {unit.vehiculo}
@@ -62,7 +68,7 @@ export const UnitDetailPage: React.FC = () => {
           </div>
         </div>
 
-        {canManage && <div className="flex flex-wrap gap-2"><NavLink to={`/units?edit=${unit.id}`} className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-blue-300">Editar unidad</NavLink><button disabled={!!unit.incidente_id} onClick={async()=>{if(window.confirm(`¿Eliminar ${unit.codigo} del catálogo? Su historial se conservará.`) && await deleteUnit(unit.id))navigate('/units');}} className="rounded-lg border border-red-900/50 px-3 py-2 text-xs text-red-400 disabled:opacity-30">Eliminar unidad</button></div>}
+        {canManage && <div className="flex flex-wrap gap-2"><NavLink to={`/units?edit=${unit.id}`} className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-blue-300">Editar unidad</NavLink><button disabled={!!unit.incidente_id} onClick={async()=>{if(await confirmAction({title:'Retirar unidad',message:`${unit.codigo} se retirará del catálogo. Su historial se conservará.`,confirmLabel:'Retirar unidad',tone:'danger'}) && await deleteUnit(unit.id))navigate('/units');}} className="rounded-lg border border-red-900/50 px-3 py-2 text-xs text-red-400 disabled:opacity-30">Eliminar unidad</button></div>}
         {/* Selector de Estado */}
         <div className="flex items-center gap-2 font-mono text-xs">
           <span className="text-slate-400">CAMBIAR ESTADO:</span>

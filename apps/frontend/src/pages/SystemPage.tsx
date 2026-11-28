@@ -1,19 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import { Activity, Server, Radio, Database, Cpu, Shield, RefreshCw, RotateCcw } from 'lucide-react';
+import { useConfirmation } from '../context/ConfirmationContext';
+import { useAuth } from '../context/AuthContext';
 import { useCAD } from '../context/CADContext';
 import { ConnectionIndicator } from '../components/common/StatusBadges';
 
 export const SystemPage: React.FC = () => {
+  const confirmAction = useConfirmation();
   const { systemHealth, resetToDefaultData, showToast } = useCAD();
+  const { token } = useAuth();
   const [asteriskHost, setAsteriskHost] = useState<string>('—');
 
   useEffect(() => {
     const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000';
-    fetch(`${apiUrl}/api/system/asterisk`)
+    fetch(`${apiUrl}/api/system/asterisk`, { headers: { Authorization: `Bearer ${token}` } })
       .then(res => res.ok ? res.json() : null)
       .then(data => { if (data?.host) setAsteriskHost(data.host); })
       .catch(() => { /* mantiene guion */ });
-  }, [systemHealth.asterisk]);
+  }, [systemHealth.asterisk, token]);
 
   const services = [
     { label: 'Servidor Asterisk PBX 22', status: systemHealth.asterisk, sub: `${asteriskHost} (Tailscale)`, desc: 'Motor de conmutación telefónica y canales PJSIP.' },
@@ -24,9 +28,9 @@ export const SystemPage: React.FC = () => {
     { label: 'Registro SIP de Operador', status: systemHealth.sip, sub: 'PJSIP / WSS', desc: 'Extensión 1001 / 1002 asignada al puesto de trabajo de la consola.' },
   ];
 
-  const handleResetData = () => {
-    if (window.confirm('¿Recargar todos los datos operativos desde PostgreSQL?')) {
-      resetToDefaultData();
+  const handleResetData = async () => {
+    if (await confirmAction({ title: 'Actualizar datos', message: 'Se volverán a consultar los datos operativos del servidor. No se borrará ni reiniciará información.', confirmLabel: 'Actualizar ahora', tone: 'info' })) {
+      await resetToDefaultData();
     }
   };
 

@@ -133,7 +133,7 @@ export class CallsService {
       { username },
       `Llamada entrante de ${numero} registrada en consola`,
     );
-    this.eventsGateway.server?.emit('calls:changed', { accion: 'entrante' });
+    this.eventsGateway.server?.to('staff').emit('calls:changed', { accion: 'entrante' });
 
     const created = await this.dataSource.query(
       `SELECT l.*, u.username AS operador_username, u.nombre_completo AS operador_nombre,
@@ -179,7 +179,7 @@ export class CallsService {
       { username },
       `Llamada de ${row.caller_id} marcada como ${dbStatus}`,
     );
-    this.eventsGateway.server?.emit('calls:changed', { accion: dbStatus });
+    this.eventsGateway.server?.to('staff').emit('calls:changed', { accion: dbStatus });
     return { success: true };
   }
 }

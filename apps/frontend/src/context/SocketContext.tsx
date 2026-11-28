@@ -16,7 +16,7 @@ export const SocketProvider = ({ children }: { children: React.ReactNode }) => {
 
   useEffect(() => {
     if (isAuthenticated && token) {
-      const newSocket = io(import.meta.env.VITE_API_URL || 'http://localhost:3000');
+      const newSocket = io(import.meta.env.VITE_API_URL || 'http://localhost:3000', { auth: { token } });
 
       newSocket.on('connect', () => {
         newSocket.emit('authenticate', { token });

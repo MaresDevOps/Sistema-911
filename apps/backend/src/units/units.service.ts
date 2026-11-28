@@ -9,6 +9,7 @@ import { DataSource } from 'typeorm';
 import { AuditService } from '../audit/audit.service';
 import { EventsGateway } from '../events/events.gateway';
 import { IncidentsService } from '../incidents/incidents.service';
+import { recordUnitActivity, UNIT_ONLINE_SECONDS, UNIT_GPS_SECONDS } from './unit-presence';
 
 @Injectable()
 export class UnitsService {
@@ -22,7 +23,7 @@ export class UnitsService {
   private notify(extraIncidents = false) {
     this.eventsGateway?.server?.emit('units:changed', {});
     if (extraIncidents)
-      this.eventsGateway?.server?.emit('incidents:changed', {
+      this.eventsGateway?.server?.to('staff').emit('incidents:changed', {
         origen: 'unidad',
       });
   }
@@ -66,6 +67,11 @@ export class UnitsService {
       latitud: row.latitud,
       longitud: row.longitud,
       usuario_asignado: row.usuario_nombre || row.usuario_username || null,
+      en_linea: row.en_linea === true,
+      gps_reciente: row.gps_reciente === true,
+      ultima_conexion: row.ultimo_contacto_at || null,
+      ultima_ubicacion: row.ultima_ubicacion_at || null,
+      presencia_verificada_en: row.presencia_verificada_en || null,
       incidente_id: row.incidente_id,
       incidente_asignado: row.incidente_id
         ? `EMG-${new Date(row.incidente_fecha).getUTCFullYear()}-${String(row.folio).padStart(6, '0')}`
@@ -89,9 +95,14 @@ export class UnitsService {
     };
   }
 
-  async findAll() {
+  async findAll(unidadId?: string) {
     const rows = await this.dataSource
-      .query(`SELECT u.*, ST_X(u.ubicacion_actual) AS longitud,
+      .query(`SELECT u.*, clock_timestamp() AS presencia_verificada_en,
+      (u.ultimo_contacto_at > clock_timestamp() - INTERVAL '${UNIT_ONLINE_SECONDS} seconds'
+        AND EXISTS (SELECT 1 FROM usuarios live JOIN roles lr ON lr.id=live.rol_id
+          WHERE live.unidad_id=u.id AND live.activo AND lower(lr.nombre) IN ('unidad','unit'))) AS en_linea,
+      (u.ultima_ubicacion_at > clock_timestamp() - INTERVAL '${UNIT_GPS_SECONDS} seconds') AS gps_reciente,
+      ST_X(u.ubicacion_actual) AS longitud,
       ST_Y(u.ubicacion_actual) AS latitud, d.incidente_id, i.folio, i.created_at AS incidente_fecha,
       i.descripcion AS incidente_descripcion, i.direccion AS incidente_direccion,
       i.municipio AS incidente_municipio, i.prioridad AS incidente_prioridad, i.estado AS incidente_estado,
@@ -106,8 +117,9 @@ export class UnitsService {
       FROM unidades u LEFT JOIN incidentes_unidades d ON d.unidad_id=u.id AND d.fecha_liberacion IS NULL
       AND d.estado NOT IN ('liberado','rechazado') LEFT JOIN incidentes i ON i.id=d.incidente_id
       LEFT JOIN tipos_incidente t ON t.id=i.tipo_incidente_id
-      LEFT JOIN usuarios usr ON usr.unidad_id=u.id AND usr.activo
-      WHERE u.eliminado_at IS NULL ORDER BY u.clave`);
+      LEFT JOIN LATERAL (SELECT username,nombre_completo FROM usuarios
+        WHERE unidad_id=u.id AND activo ORDER BY ultimo_acceso DESC NULLS LAST,id LIMIT 1) usr ON true
+      WHERE u.eliminado_at IS NULL AND ($1::uuid IS NULL OR u.id=$1) ORDER BY u.clave`, [unidadId || null]);
     return rows.map((row) => this.presentUnit(row));
   }
 
@@ -286,7 +298,7 @@ export class UnitsService {
       const unit = (await this.findAll()).find((unit) => unit.id === id);
       this.notify();
       if (result.position) {
-        this.eventsGateway?.server?.emit('unit:location', {
+        this.eventsGateway?.server?.to('staff').emit('unit:location', {
           id,
           latitud: result.position.latitud,
           longitud: result.position.longitud,
@@ -453,7 +465,7 @@ export class UnitsService {
     return result;
   }
 
-  async changeStatus(id: string, status: string, username: string) {
+  async changeStatus(id: string, status: string, username: string, requireAcceptance = false) {
     if (
       ![
         'DISPONIBLE',
@@ -465,11 +477,13 @@ export class UnitsService {
     )
       throw new BadRequestException('Estado inválido');
     const [assignment] = await this.dataSource.query(
-      `SELECT incidente_id FROM incidentes_unidades WHERE unidad_id=$1
+      `SELECT incidente_id,fecha_aceptacion FROM incidentes_unidades WHERE unidad_id=$1
       AND fecha_liberacion IS NULL AND estado NOT IN ('liberado','rechazado')`,
       [id],
     );
     if (assignment) {
+      if (requireAcceptance && !assignment.fecha_aceptacion)
+        throw new ConflictException('Acepta el despacho antes de cambiar el estado');
       if (!['EN_CAMINO', 'EN_SITIO'].includes(status))
         throw new ConflictException(
           'Libera la unidad desde el incidente antes de cambiar su disponibilidad',
@@ -518,8 +532,12 @@ export class UnitsService {
     return this.findAll();
   }
 
+  async recordActivity(unidadId: string, userId: string, location = false) {
+    await recordUnitActivity(this.dataSource, unidadId, userId, location);
+  }
+
   async findMine(unidadId: string) {
-    const unit = (await this.findAll()).find((u: any) => u.id === unidadId);
+    const unit = (await this.findAll(unidadId)).find((u: any) => u.id === unidadId);
     if (!unit) throw new NotFoundException('La unidad asignada no existe');
     return unit;
   }

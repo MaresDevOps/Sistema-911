@@ -2,6 +2,8 @@ import {
   Injectable,
   UnauthorizedException,
   BadRequestException,
+  HttpException,
+  HttpStatus,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { DataSource } from 'typeorm';
@@ -10,6 +12,8 @@ import { AuditService } from '../audit/audit.service';
 import { normalizeRole } from './roles.guard';
 @Injectable()
 export class AuthService {
+  private readonly loginAttempts = new Map<string, { count: number; expires: number }>();
+
   constructor(
     private jwtService: JwtService,
     private dataSource: DataSource,
@@ -37,9 +41,21 @@ export class AuthService {
       !credentials ||
       typeof credentials.username !== 'string' ||
       typeof credentials.password !== 'string' ||
-      credentials.password.length > 72
+      !credentials.username.trim() ||
+      credentials.username.length > 100 ||
+      !credentials.password ||
+      Buffer.byteLength(credentials.password, 'utf8') > 72
     )
       throw new BadRequestException('Usuario o contraseña inválidos');
+    const now = Date.now();
+    for (const [key, entry] of this.loginAttempts)
+      if (entry.expires <= now) this.loginAttempts.delete(key);
+    const key = credentials.username.toLowerCase();
+    const attempts = this.loginAttempts.get(key) || { count: 0, expires: now + 15 * 60 * 1000 };
+    if (attempts.count >= 10 || (!this.loginAttempts.has(key) && this.loginAttempts.size >= 10000))
+      throw new HttpException('Demasiados intentos. Intenta nuevamente más tarde', HttpStatus.TOO_MANY_REQUESTS);
+    attempts.count++;
+    this.loginAttempts.set(key, attempts);
     const user = await this.validateUser(
       credentials.username,
       credentials.password,
@@ -59,6 +75,8 @@ export class AuthService {
         );
       throw new UnauthorizedException('Usuario o contraseña incorrectos');
     }
+    if (user.role === 'UNKNOWN') throw new UnauthorizedException('Usuario o contraseña incorrectos');
+    this.loginAttempts.delete(key);
     await this.dataSource.query(
       'UPDATE usuarios SET ultimo_acceso=NOW() WHERE id=$1',
       [user.id],

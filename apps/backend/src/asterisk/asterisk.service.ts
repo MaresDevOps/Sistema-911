@@ -135,7 +135,7 @@ export class AsteriskService implements OnModuleInit, OnModuleDestroy {
         `Error conectando a Asterisk ARI en ${this.hostDisplay}: ${error?.message || error}`,
       );
 
-      this.eventsGateway.server?.emit('asterisk:disconnected', {
+      this.eventsGateway.server?.to('staff').emit('asterisk:disconnected', {
         host: this.hostDisplay,
         error: error?.message || 'Error de conexión',
       });
@@ -174,7 +174,7 @@ export class AsteriskService implements OnModuleInit, OnModuleDestroy {
       this.logger.log(
         `WebSocket ARI activo y escuchando eventos de '${this.appName}'`,
       );
-      this.eventsGateway.server?.emit('asterisk:connected', {
+      this.eventsGateway.server?.to('staff').emit('asterisk:connected', {
         host: this.hostDisplay,
         app: this.appName,
       });
@@ -185,7 +185,7 @@ export class AsteriskService implements OnModuleInit, OnModuleDestroy {
       this.logger.warn(
         `WebSocket ARI reconectando automáticamente... ${err?.message || ''}`,
       );
-      this.eventsGateway.server?.emit('asterisk:disconnected', {
+      this.eventsGateway.server?.to('staff').emit('asterisk:disconnected', {
         host: this.hostDisplay,
         status: 'reconnecting',
       });
@@ -254,7 +254,7 @@ export class AsteriskService implements OnModuleInit, OnModuleDestroy {
     this.activeChannels.set(channelId, channel);
 
     // 1. Notificar inmediatamente al frontend vía WebSocket existente
-    this.eventsGateway.server?.emit('call:incoming', {
+    this.eventsGateway.server?.to('staff').emit('call:incoming', {
       channelId,
       callerNumber,
       callerName,
@@ -274,7 +274,7 @@ export class AsteriskService implements OnModuleInit, OnModuleDestroy {
         fechaHoraEntrada: new Date(),
       });
       const saved = await this.callRepository.save(nuevaLlamada);
-      this.eventsGateway.server?.emit('calls:changed', { accion: 'entrante' });
+      this.eventsGateway.server?.to('staff').emit('calls:changed', { accion: 'entrante' });
       void this.audit?.record(
         'LLAMADA',
         saved.id,
@@ -298,7 +298,7 @@ export class AsteriskService implements OnModuleInit, OnModuleDestroy {
     this.activeChannels.delete(channelId);
 
     // Notificar al frontend
-    this.eventsGateway.server?.emit('call:ended', {
+    this.eventsGateway.server?.to('staff').emit('call:ended', {
       channelId,
       timestamp: event.timestamp || new Date().toISOString(),
     });
@@ -309,7 +309,7 @@ export class AsteriskService implements OnModuleInit, OnModuleDestroy {
         { callId: channelId },
         { estado: 'ended', fechaHoraFin: new Date() },
       );
-      this.eventsGateway.server?.emit('calls:changed', { accion: 'ended' });
+      this.eventsGateway.server?.to('staff').emit('calls:changed', { accion: 'ended' });
     } catch (err: any) {
       this.logger.warn(
         `No se pudo actualizar llamada finalizada en BD: ${err?.message || err}`,
@@ -328,7 +328,7 @@ export class AsteriskService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (channel.state === 'Up') {
-      this.eventsGateway.server?.emit('call:answered', {
+      this.eventsGateway.server?.to('staff').emit('call:answered', {
         channelId,
         state: channel.state,
         timestamp: new Date().toISOString(),
@@ -339,7 +339,7 @@ export class AsteriskService implements OnModuleInit, OnModuleDestroy {
           { callId: channelId },
           { estado: 'answered', fechaHoraContestada: new Date() },
         );
-        this.eventsGateway.server?.emit('calls:changed', {
+        this.eventsGateway.server?.to('staff').emit('calls:changed', {
           accion: 'answered',
         });
       } catch (err: any) {
@@ -348,7 +348,7 @@ export class AsteriskService implements OnModuleInit, OnModuleDestroy {
         );
       }
     } else {
-      this.eventsGateway.server?.emit('call:state_change', {
+      this.eventsGateway.server?.to('staff').emit('call:state_change', {
         channelId,
         state: channel.state,
       });
@@ -357,7 +357,7 @@ export class AsteriskService implements OnModuleInit, OnModuleDestroy {
 
   private handleChannelDestroyed(event: any, channel: AriChannel) {
     this.activeChannels.delete(channel.id);
-    this.eventsGateway.server?.emit('call:destroyed', {
+    this.eventsGateway.server?.to('staff').emit('call:destroyed', {
       channelId: channel.id,
     });
   }

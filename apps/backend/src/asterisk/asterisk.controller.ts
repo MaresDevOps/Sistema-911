@@ -10,13 +10,15 @@ import {
 import { AsteriskService } from './asterisk.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 
+@UseGuards(JwtAuthGuard)
 @Controller('asterisk')
 export class AsteriskController {
   constructor(private readonly asteriskService: AsteriskService) {}
 
   @Get('status')
   getStatus() {
-    return this.asteriskService.getStatus();
+    const { connected, ari, activeChannelsCount } = this.asteriskService.getStatus();
+    return { connected, ari, activeChannelsCount };
   }
 
   @UseGuards(JwtAuthGuard)
@@ -51,6 +53,7 @@ export class AsteriskController {
   }
 }
 
+@UseGuards(JwtAuthGuard)
 @Controller('system')
 export class SystemAsteriskController {
   constructor(private readonly asteriskService: AsteriskService) {}
@@ -61,7 +64,6 @@ export class SystemAsteriskController {
     if (!status.connected) {
       return {
         connected: false,
-        host: status.host,
         ari: false,
         error: 'Asterisk ARI desconectado o pendiente de autenticación',
       };
@@ -69,9 +71,7 @@ export class SystemAsteriskController {
 
     return {
       connected: true,
-      host: status.host,
       ari: true,
-      app: status.app,
     };
   }
 }

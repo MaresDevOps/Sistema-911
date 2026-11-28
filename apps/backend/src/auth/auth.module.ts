@@ -11,14 +11,14 @@ import { JwtAuthGuard } from './jwt-auth.guard';
   imports: [
     AuditModule,
     JwtModule.registerAsync({
+      global: true,
       imports: [ConfigModule],
-      useFactory: (config: ConfigService) => ({
-        secret: config.get<string>(
-          'JWT_SECRET',
-          'tu_secreto_jwt_muy_seguro_cambiar_en_produccion',
-        ),
-        signOptions: { expiresIn: '24h' },
-      }),
+      useFactory: (config: ConfigService) => {
+        const secret = config.get<string>('JWT_SECRET');
+        if (!secret || secret.length < 32 || secret === 'tu_secreto_jwt_muy_seguro_cambiar_en_produccion')
+          throw new Error('Configura JWT_SECRET con un secreto propio de al menos 32 caracteres');
+        return { secret, signOptions: { expiresIn: '24h' } };
+      },
       inject: [ConfigService],
     }),
   ],

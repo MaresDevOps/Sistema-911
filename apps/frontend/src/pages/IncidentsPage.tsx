@@ -12,12 +12,15 @@ import {
   Trash2,
   FileSpreadsheet
 } from 'lucide-react';
+import { useConfirmation } from '../context/ConfirmationContext';
 import { useCAD } from '../context/CADContext';
 import { PriorityBadge, IncidentStatusBadge } from '../components/common/StatusBadges';
 import { IncidentForm } from '../components/incidents/IncidentForm';
 import type { IncidentCategory, IncidentPriority, IncidentStatus } from '../types/cad.types';
 
 export const IncidentsPage: React.FC = () => {
+  const confirmAction = useConfirmation();
+  const [cancelling, setCancelling] = useState<string | null>(null);
   const { incidents, updateIncidentStatus, deleteIncident, showToast } = useCAD();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -301,10 +304,11 @@ export const IncidentsPage: React.FC = () => {
                           <Eye className="w-3.5 h-3.5" />
                         </NavLink>
                         <button
-                          onClick={() => {
-                            if (window.confirm(`¿Cancelar incidente ${inc.folio}?`)) {
-                              deleteIncident(inc.id);
-                            }
+                          disabled={cancelling !== null || ['RESUELTO', 'CANCELADO'].includes(inc.estado)}
+                          onClick={async () => {
+                            if (cancelling || !await confirmAction({ title: 'Cancelar incidente', message: `Se cancelará ${inc.folio} y se liberarán sus unidades. Su historial se conservará.`, confirmLabel: 'Cancelar incidente', tone: 'danger' })) return;
+                            setCancelling(inc.id);
+                            try { await deleteIncident(inc.id); } finally { setCancelling(null); }
                           }}
                           className="p-1.5 rounded bg-slate-800 hover:bg-red-600 hover:text-white text-slate-400 inline-flex transition-colors"
                           title="Cancelar incidente"

@@ -1,6 +1,7 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { ConfirmationProvider } from './context/ConfirmationContext';
 import { CADProvider } from './context/CADContext';
 import { AppLayout } from './components/layout/AppLayout';
 
@@ -20,15 +21,18 @@ import { UsersPage } from './pages/UsersPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { SystemPage } from './pages/SystemPage';
 
-const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
-  const { isAuthenticated } = useAuth();
+const ProtectedRoute = ({ children, roles = ['ADMIN', 'SUPERVISOR', 'OPERATOR'] }: { children: React.ReactNode; roles?: string[] }) => {
+  const { isAuthenticated, user, logout } = useAuth();
   if (!isAuthenticated) return <Navigate to="/login" replace />;
+  if (!user) return null;
+  if (!roles.includes(user.role)) return <div className="p-8 text-slate-300">Tu cuenta no tiene acceso a esta sección. Las cuentas de unidad deben usar la app móvil.<button className="block mt-4 text-blue-400" onClick={logout}>Cerrar sesión</button></div>;
   return <>{children}</>;
 };
 
 function App() {
   return (
     <AuthProvider>
+      <ConfirmationProvider>
       <CADProvider>
         <BrowserRouter>
           <Routes>
@@ -54,11 +58,11 @@ function App() {
               <Route path="units" element={<UnitsPage />} />
               <Route path="units/:id" element={<UnitDetailPage />} />
               <Route path="operators" element={<OperatorsPage />} />
-              <Route path="history" element={<HistoryPage />} />
-              <Route path="reports" element={<ReportsPage />} />
-              <Route path="users" element={<UsersPage />} />
-              <Route path="settings" element={<SettingsPage />} />
-              <Route path="system" element={<SystemPage />} />
+              <Route path="history" element={<ProtectedRoute roles={['ADMIN', 'SUPERVISOR']}><HistoryPage /></ProtectedRoute>} />
+              <Route path="reports" element={<ProtectedRoute roles={['ADMIN', 'SUPERVISOR']}><ReportsPage /></ProtectedRoute>} />
+              <Route path="users" element={<ProtectedRoute roles={['ADMIN']}><UsersPage /></ProtectedRoute>} />
+              <Route path="settings" element={<ProtectedRoute roles={['ADMIN']}><SettingsPage /></ProtectedRoute>} />
+              <Route path="system" element={<ProtectedRoute roles={['ADMIN']}><SystemPage /></ProtectedRoute>} />
             </Route>
 
             {/* Fallback */}
@@ -66,6 +70,7 @@ function App() {
           </Routes>
         </BrowserRouter>
       </CADProvider>
+      </ConfirmationProvider>
     </AuthProvider>
   );
 }
